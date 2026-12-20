@@ -10,6 +10,11 @@ const envSchema = z.object({
   BACKEND_URL: z.string().url().default("http://localhost:5000"),
   MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
   MONGODB_DB_NAME: z.string().min(1).default("bechedaw"),
+  // MongoDB transactions require a replica set (Atlas or local rs). Set to "false" for standalone local MongoDB.
+  MONGODB_TRANSACTIONS: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
   BETTER_AUTH_SECRET: z.string().min(16, "BETTER_AUTH_SECRET must be at least 16 characters"),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),

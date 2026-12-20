@@ -1,13 +1,15 @@
 import { createApp } from "./app.js";
+import { createAuth } from "./auth/betterAuth.js";
 import { closeDatabase, connectToDatabase } from "./config/db.js";
 import { env } from "./config/env.js";
 import { ensureIndexes } from "./config/indexes.js";
 
 async function bootstrap(): Promise<void> {
-  const { db } = await connectToDatabase();
+  const { client, db } = await connectToDatabase();
   await ensureIndexes(db);
 
-  const app = createApp();
+  const auth = createAuth(db, client);
+  const app = createApp(auth);
   const server = app.listen(env.PORT, () => {
     console.log(`Bechedaw API server running on ${env.BACKEND_URL} (${env.NODE_ENV})`);
   });
