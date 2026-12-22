@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 import { findUserById } from "../modules/users/repository.js";
 import type { AuthenticatedUser } from "../types/auth.js";
 import { ApiError } from "../utils/ApiError.js";
+import { verifyJwt } from "./verifyJwt.js";
 
 /**
  * Rejects any authenticated request whose token subject is empty or malformed.
@@ -56,4 +57,32 @@ export async function loadActiveUser(
   } catch (error) {
     next(error);
   }
+}
+
+/**
+ * Verifies a bearer token when one is supplied, but allows anonymous access.
+ * Invalid tokens still fail with 401 so callers cannot silently downgrade.
+ */
+export const optionalVerifyJwt: RequestHandler = (req, res, next) => {
+  if (!req.headers.authorization) {
+    next();
+    return;
+  }
+  verifyJwt(req, res, next);
+};
+
+/**
+ * Companion to optionalVerifyJwt: loads the live user only when a token was
+ * supplied and verified.
+ */
+export async function loadOptionalActiveUser(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  if (!req.auth) {
+    next();
+    return;
+  }
+  return loadActiveUser(req, res, next);
 }

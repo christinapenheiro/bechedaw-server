@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from "express";
+import { MulterError } from "multer";
 import { ZodError } from "zod";
 import { env } from "../config/env.js";
 import { ApiError } from "../utils/ApiError.js";
@@ -34,6 +35,25 @@ export function errorHandler(
           field: issue.path.join("."),
           message: issue.message,
         })),
+      },
+    });
+  }
+
+  if (err instanceof MulterError) {
+    if (err.code === "LIMIT_FILE_SIZE") {
+      return res.status(413).json({
+        success: false,
+        error: {
+          code: "FILE_TOO_LARGE",
+          message: "File is too large. The maximum size is 5 MB.",
+        },
+      });
+    }
+    return res.status(400).json({
+      success: false,
+      error: {
+        code: "UPLOAD_ERROR",
+        message: "Invalid file upload.",
       },
     });
   }

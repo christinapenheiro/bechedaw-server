@@ -5,7 +5,16 @@ import { toNodeHandler } from "better-auth/node";
 import type { Auth } from "./auth/betterAuth.js";
 import { env } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
+import {
+  adminCategoriesRouter,
+  categoriesRouter,
+} from "./modules/categories/routes.js";
 import { contactRouter } from "./modules/contact/routes.js";
+import {
+  adminSellerApplicationsRouter,
+  sellerApplicationsRouter,
+} from "./modules/sellers/routes.js";
+import { uploadsRouter } from "./modules/uploads/routes.js";
 import { usersRouter } from "./modules/users/routes.js";
 import { sendSuccess } from "./utils/response.js";
 
@@ -28,6 +37,19 @@ export function createApp(auth: Auth): Express {
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
+  app.get("/", (_req, res) => {
+    sendSuccess(
+      res,
+      {
+        service: "bechedaw-server",
+        status: "ok",
+        environment: env.NODE_ENV,
+        health: "/health",
+      },
+      "Bechedaw API is running"
+    );
+  });
+
   app.get("/health", (_req, res) => {
     sendSuccess(
       res,
@@ -45,6 +67,11 @@ export function createApp(auth: Auth): Express {
   // API v1 module routers
   app.use("/api/v1/users", usersRouter);
   app.use("/api/v1/contact", contactRouter);
+  app.use("/api/v1/uploads", uploadsRouter);
+  app.use("/api/v1/seller-applications", sellerApplicationsRouter);
+  app.use("/api/v1/admin/seller-applications", adminSellerApplicationsRouter);
+  app.use("/api/v1/admin/categories", adminCategoriesRouter);
+  app.use("/api/v1/categories", categoriesRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
