@@ -11,6 +11,11 @@ import {
 } from "./modules/categories/routes.js";
 import { contactRouter } from "./modules/contact/routes.js";
 import {
+  adminListingsRouter,
+  listingsRouter,
+  sellerListingsRouter,
+} from "./modules/listings/routes.js";
+import {
   adminSellerApplicationsRouter,
   sellerApplicationsRouter,
 } from "./modules/sellers/routes.js";
@@ -72,6 +77,9 @@ export function createApp(auth: Auth): Express {
   app.use("/api/v1/admin/seller-applications", adminSellerApplicationsRouter);
   app.use("/api/v1/admin/categories", adminCategoriesRouter);
   app.use("/api/v1/categories", categoriesRouter);
+  app.use("/api/v1/listings", listingsRouter);
+  app.use("/api/v1/seller/listings", sellerListingsRouter);
+  app.use("/api/v1/admin/listings", adminListingsRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
