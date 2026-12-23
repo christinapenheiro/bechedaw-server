@@ -81,7 +81,7 @@ export async function getWishlistIds(userId: string): Promise<ObjectId[]> {
 export async function addListingToWishlist(
   userId: string,
   listingId: ObjectId
-): Promise<number> {
+): Promise<ObjectId[]> {
   const user = await usersCollection().findOneAndUpdate(
     { _id: new ObjectId(userId) },
     {
@@ -90,13 +90,13 @@ export async function addListingToWishlist(
     },
     { returnDocument: "after", projection: { wishlist: 1 } }
   );
-  return user?.wishlist?.length ?? 0;
+  return user?.wishlist ?? [];
 }
 
 export async function removeListingFromWishlist(
   userId: string,
   listingId: ObjectId
-): Promise<number> {
+): Promise<ObjectId[]> {
   const user = await usersCollection().findOneAndUpdate(
     { _id: new ObjectId(userId) },
     {
@@ -105,7 +105,7 @@ export async function removeListingFromWishlist(
     },
     { returnDocument: "after", projection: { wishlist: 1 } }
   );
-  return user?.wishlist?.length ?? 0;
+  return user?.wishlist ?? [];
 }
 
 export async function listingExistsAndNotDeleted(listingId: ObjectId): Promise<boolean> {

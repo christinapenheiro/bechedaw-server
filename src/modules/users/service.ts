@@ -39,16 +39,20 @@ export function toUserProfile(record: UserRecord): UserProfile {
   };
 }
 
+async function countVisibleWishlist(ids: ObjectId[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  const visible = await findVisibleListingsByIds(ids);
+  return visible.length;
+}
+
 /**
  * Profile `wishlistCount` reflects saved listings the buyer can actually see
  * in their wishlist (same public visibility rules as the wishlist list API).
  */
 async function withVisibleWishlistCount(record: UserRecord): Promise<UserProfile> {
   const profile = toUserProfile(record);
-  const wishlistIds = record.wishlist ?? [];
-  if (wishlistIds.length === 0) return profile;
-  const visible = await findVisibleListingsByIds(wishlistIds);
-  return { ...profile, wishlistCount: visible.length };
+  const wishlistCount = await countVisibleWishlist(record.wishlist ?? []);
+  return { ...profile, wishlistCount };
 }
 
 export async function getOwnProfile(userId: string): Promise<UserProfile> {
@@ -135,8 +139,8 @@ export async function addWishlistItem(
     throw new ApiError(404, "Listing not found.", "LISTING_NOT_FOUND");
   }
 
-  const wishlistCount = await addListingToWishlist(userId, listingOid);
-  return { wishlistCount };
+  const wishlist = await addListingToWishlist(userId, listingOid);
+  return { wishlistCount: await countVisibleWishlist(wishlist) };
 }
 
 export async function removeWishlistItem(
@@ -144,6 +148,6 @@ export async function removeWishlistItem(
   listingId: string
 ): Promise<{ wishlistCount: number }> {
   const listingOid = new ObjectId(listingId);
-  const wishlistCount = await removeListingFromWishlist(userId, listingOid);
-  return { wishlistCount };
+  const wishlist = await removeListingFromWishlist(userId, listingOid);
+  return { wishlistCount: await countVisibleWishlist(wishlist) };
 }
