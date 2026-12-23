@@ -6,6 +6,10 @@ import type {
   ListingCondition,
   ListingStatus,
 } from "../../shared/constants/index.js";
+import {
+  findActiveCategoryIds,
+  findActiveSellerIds,
+} from "../listings/repository.js";
 import type { UserDocument, WishlistListing } from "./types.js";
 
 export type UserRecord = WithId<UserDocument>;
@@ -19,6 +23,7 @@ interface ListingRecord {
   condition: ListingCondition;
   location?: { city?: string; area?: string };
   sellerId: ObjectId;
+  categoryId: ObjectId;
   approvalStatus: ListingApprovalStatus;
   status: ListingStatus;
   isDeleted?: boolean;
@@ -111,11 +116,19 @@ export async function listingExistsAndNotDeleted(listingId: ObjectId): Promise<b
 }
 
 /**
- * Returns publicly visible listings (approved + active + not deleted) matching the ids.
- * Callers re-order the results using the wishlist id order.
+ * Returns publicly visible listings matching the ids using the full BR-001
+ * rule: approved + active + not deleted + approved/active seller (not
+ * suspended or banned) + active category. Callers re-order the results using
+ * the wishlist id order.
  */
 export async function findVisibleListingsByIds(ids: ObjectId[]): Promise<WishlistListing[]> {
   if (ids.length === 0) return [];
+
+  const [activeSellerIds, activeCategoryIds] = await Promise.all([
+    findActiveSellerIds(),
+    findActiveCategoryIds(),
+  ]);
+  if (activeSellerIds.length === 0 || activeCategoryIds.length === 0) return [];
 
   const docs = await getDb()
     .collection<ListingRecord>(COLLECTIONS.LISTINGS)
@@ -125,6 +138,8 @@ export async function findVisibleListingsByIds(ids: ObjectId[]): Promise<Wishlis
         approvalStatus: "approved",
         status: "active",
         isDeleted: false,
+        sellerId: { $in: activeSellerIds },
+        categoryId: { $in: activeCategoryIds },
       },
       {
         projection: {
