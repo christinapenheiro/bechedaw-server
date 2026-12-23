@@ -39,12 +39,24 @@ export function toUserProfile(record: UserRecord): UserProfile {
   };
 }
 
+/**
+ * Profile `wishlistCount` reflects saved listings the buyer can actually see
+ * in their wishlist (same public visibility rules as the wishlist list API).
+ */
+async function withVisibleWishlistCount(record: UserRecord): Promise<UserProfile> {
+  const profile = toUserProfile(record);
+  const wishlistIds = record.wishlist ?? [];
+  if (wishlistIds.length === 0) return profile;
+  const visible = await findVisibleListingsByIds(wishlistIds);
+  return { ...profile, wishlistCount: visible.length };
+}
+
 export async function getOwnProfile(userId: string): Promise<UserProfile> {
   const record = await findUserById(userId);
   if (!record) {
     throw new ApiError(401, "Account no longer exists.", "UNAUTHORIZED");
   }
-  return toUserProfile(record);
+  return withVisibleWishlistCount(record);
 }
 
 export async function updateOwnProfile(
@@ -76,7 +88,7 @@ export async function updateOwnProfile(
   if (!updated) {
     throw new ApiError(401, "Account no longer exists.", "UNAUTHORIZED");
   }
-  return toUserProfile(updated);
+  return withVisibleWishlistCount(updated);
 }
 
 export interface WishlistPage {
