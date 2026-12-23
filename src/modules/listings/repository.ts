@@ -95,12 +95,18 @@ export async function findActiveCategoryForFilter(
   return category?._id ?? null;
 }
 
-export async function findCategoriesByIds(ids: ObjectId[]): Promise<CategoryLookupRecord[]> {
+export async function findCategoriesByIds(
+  ids: ObjectId[],
+  session?: ClientSession
+): Promise<CategoryLookupRecord[]> {
   if (ids.length === 0) return [];
   return categoriesCollection()
     .find(
       { _id: { $in: ids } },
-      { projection: { name: 1, slug: 1, isActive: 1 } }
+      {
+        projection: { name: 1, slug: 1, isActive: 1 },
+        ...(session ? { session } : {}),
+      }
     )
     .toArray() as Promise<CategoryLookupRecord[]>;
 }
@@ -258,6 +264,108 @@ export async function incrementListingViews(listingId: ObjectId): Promise<number
     { returnDocument: "after", projection: { views: 1 } }
   );
   return updated ? updated.views : null;
+}
+
+/**
+ * Atomically reserves a purchasable listing for 15 minutes. Succeeds only when
+ * the listing is approved, active, has stock and is unlocked or its previous
+ * reservation has expired. Concurrent callers compete on this single update,
+ * so only one reservation can win.
+ */
+export async function acquireListingCheckoutLock(
+  listingId: ObjectId,
+  buyerId: ObjectId,
+  now: Date,
+  reservedUntil: Date,
+  session?: ClientSession
+): Promise<ListingRecord | null> {
+  return listingsCollection().findOneAndUpdate(
+    {
+      _id: listingId,
+      isDeleted: { $ne: true },
+      approvalStatus: "approved",
+      status: "active",
+      quantity: { $gte: 1 },
+      $or: [
+        { reservedBy: null },
+        { reservedBy: { $exists: false } },
+        { reservedUntil: null },
+        { reservedUntil: { $exists: false } },
+        { reservedUntil: { $lte: now } },
+      ],
+    },
+    {
+      $set: {
+        reservedBy: buyerId,
+        reservedUntil,
+        updatedAt: now,
+      },
+    },
+    { returnDocument: "after", ...(session ? { session } : {}) }
+  );
+}
+
+/**
+ * Clears the checkout reservation only when it still belongs to the given
+ * buyer, leaving stock and listing status untouched (used on failure/cancel).
+ */
+export async function releaseListingCheckoutLock(
+  listingId: ObjectId,
+  buyerId: ObjectId,
+  session?: ClientSession,
+  now: Date = new Date()
+): Promise<void> {
+  await listingsCollection().updateOne(
+    { _id: listingId, reservedBy: buyerId },
+    { $set: { reservedBy: null, reservedUntil: null, updatedAt: now } },
+    session ? { session } : undefined
+  );
+}
+
+/**
+ * Consumes one unit for a server-verified paid order and clears the
+ * reservation. Rejects when stock is gone or another buyer currently holds an
+ * unexpired reservation. Marks single-unit stock as `sold` when quantity
+ * reaches zero.
+ */
+export async function consumeListingForVerifiedOrder(
+  listingId: ObjectId,
+  buyerId: ObjectId,
+  now: Date,
+  session?: ClientSession
+): Promise<ListingRecord | null> {
+  const updated = await listingsCollection().findOneAndUpdate(
+    {
+      _id: listingId,
+      isDeleted: { $ne: true },
+      status: "active",
+      quantity: { $gte: 1 },
+      $or: [
+        { reservedBy: buyerId },
+        { reservedBy: null },
+        { reservedBy: { $exists: false } },
+        { reservedUntil: { $lte: now } },
+      ],
+    },
+    {
+      $inc: { quantity: -1 },
+      $set: { reservedBy: null, reservedUntil: null, updatedAt: now },
+    },
+    { returnDocument: "after", ...(session ? { session } : {}) }
+  );
+
+  if (!updated) return null;
+
+  if (updated.quantity <= 0) {
+    await listingsCollection().updateOne(
+      { _id: updated._id },
+      { $set: { status: "sold", updatedAt: now } },
+      session ? { session } : undefined
+    );
+    updated.status = "sold";
+  }
+
+  return updated;
 }
 
 export type ListingWithId = WithId<ListingDocument>;
