@@ -1,35 +1,19 @@
-import type { ClientSession, ObjectId } from "mongodb";
+import type { ClientSession, Filter, ObjectId } from "mongodb";
 import { getDb } from "../../config/db.js";
 import { COLLECTIONS } from "../../config/indexes.js";
+import type {
+  NotificationDocument,
+  NotificationInput,
+  NotificationRecord,
+} from "./types.js";
 
-export type NotificationType =
-  | "seller_application"
-  | "listing_moderation"
-  | "order_placed"
-  | "payment_success"
-  | "order_shipped"
-  | "delivery_confirmed"
-  | "order_completed"
-  | "refund_update"
-  | "admin_action";
-
-export interface NotificationInput {
-  recipientId: ObjectId;
-  type: NotificationType;
-  title: string;
-  message: string;
-  entityType?: "order" | "listing" | "sellerApplication" | "payment";
-  entityId?: ObjectId;
-}
-
-interface NotificationDocument extends NotificationInput {
-  isRead: boolean;
-  createdAt: Date;
+function notificationsCollection() {
+  return getDb().collection<NotificationDocument>(COLLECTIONS.NOTIFICATIONS);
 }
 
 /**
- * Persistent in-app notification writer used by M2 seller onboarding.
- * The notification list/read APIs and UI are delivered in M7.
+ * Persistent in-app notification writer. All notification creation goes
+ * through this helper (optionally inside a caller's transaction).
  */
 export async function createNotification(
   input: NotificationInput,
@@ -38,17 +22,18 @@ export async function createNotification(
   const document: NotificationDocument = {
     ...input,
     isRead: false,
+    readAt: null,
     createdAt: new Date(),
   };
 
-  await getDb()
-    .collection<NotificationDocument>(COLLECTIONS.NOTIFICATIONS)
-    .insertOne(document, session ? { session } : undefined);
+  await notificationsCollection().insertOne(
+    document,
+    session ? { session } : undefined
+  );
 }
 
 /**
  * Sends the same notification to every admin account.
- * Used when a seller application enters the review queue.
  */
 export async function notifyAllAdmins(
   input: Omit<NotificationInput, "recipientId">,
@@ -66,10 +51,79 @@ export async function notifyAllAdmins(
     ...input,
     recipientId: admin._id,
     isRead: false,
+    readAt: null,
     createdAt: now,
   }));
 
-  await getDb()
-    .collection<NotificationDocument>(COLLECTIONS.NOTIFICATIONS)
-    .insertMany(documents, session ? { session } : undefined);
+  await notificationsCollection().insertMany(
+    documents,
+    session ? { session } : undefined
+  );
+}
+
+export interface NotificationListResult {
+  records: NotificationRecord[];
+  total: number;
+}
+
+export async function findNotifications(
+  recipientId: ObjectId,
+  isRead: boolean | undefined,
+  skip: number,
+  limit: number
+): Promise<NotificationListResult> {
+  const filter: Filter<NotificationDocument> = { recipientId };
+  if (isRead !== undefined) filter.isRead = isRead;
+
+  const collection = notificationsCollection();
+  const [total, records] = await Promise.all([
+    collection.countDocuments(filter),
+    collection
+      .find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
+      .toArray(),
+  ]);
+
+  return { records, total };
+}
+
+export async function countUnreadNotifications(
+  recipientId: ObjectId
+): Promise<number> {
+  return notificationsCollection().countDocuments({
+    recipientId,
+    isRead: { $ne: true },
+  });
+}
+
+export async function findNotificationForRecipient(
+  id: ObjectId,
+  recipientId: ObjectId
+): Promise<NotificationRecord | null> {
+  return notificationsCollection().findOne({ _id: id, recipientId });
+}
+
+export async function markNotificationRead(
+  id: ObjectId,
+  recipientId: ObjectId,
+  now: Date
+): Promise<NotificationRecord | null> {
+  return notificationsCollection().findOneAndUpdate(
+    { _id: id, recipientId },
+    { $set: { isRead: true, readAt: now } },
+    { returnDocument: "after" }
+  );
+}
+
+export async function markAllNotificationsRead(
+  recipientId: ObjectId,
+  now: Date
+): Promise<number> {
+  const result = await notificationsCollection().updateMany(
+    { recipientId, isRead: { $ne: true } },
+    { $set: { isRead: true, readAt: now } }
+  );
+  return result.modifiedCount;
 }
