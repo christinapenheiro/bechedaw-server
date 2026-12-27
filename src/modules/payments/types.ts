@@ -23,6 +23,26 @@ export interface PaymentDto {
   updatedAt: Date;
 }
 
+export interface AdminTransactionBuyerDto {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface AdminTransactionSellerDto {
+  id: string;
+  name: string;
+  email: string;
+  businessName: string | null;
+}
+
+export interface AdminTransactionDto extends PaymentDto {
+  orderNumber: string | null;
+  listingTitle: string | null;
+  buyer: AdminTransactionBuyerDto | null;
+  seller: AdminTransactionSellerDto | null;
+}
+
 export interface ShippingAddress {
   recipientName: string;
   phone: string;

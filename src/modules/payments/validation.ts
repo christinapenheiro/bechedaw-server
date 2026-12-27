@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PAYMENT_STATUSES } from "../../shared/constants/index.js";
 
 const OBJECT_ID_PATTERN = /^[a-f0-9]{24}$/i;
 const BD_PHONE_PATTERN = /^(?:\+?880|0)1[3-9]\d{8}$/;
@@ -67,3 +68,58 @@ export const sslcommerzCancelSchema = z.object({
 });
 
 export type SslcommerzCancelInput = z.infer<typeof sslcommerzCancelSchema>;
+
+const pageSchema = z.coerce.number().int().min(1).max(10_000).default(1);
+const pageLimitSchema = z.coerce
+  .number()
+  .int()
+  .min(1, "Limit must be at least 1")
+  .max(50, "Limit must be at most 50")
+  .default(20);
+
+export const myPaymentHistoryQuerySchema = z.object({
+  role: z.enum(["buyer", "seller"], {
+    message: "Role must be buyer or seller",
+  }),
+  page: pageSchema,
+  limit: pageLimitSchema,
+});
+
+export type MyPaymentHistoryQuery = z.infer<
+  typeof myPaymentHistoryQuerySchema
+>;
+
+const optionalQueryDate = z
+  .string()
+  .trim()
+  .min(1, "Date cannot be empty")
+  .refine((value) => !Number.isNaN(Date.parse(value)), "Invalid date")
+  .transform((value) => new Date(value))
+  .optional();
+
+export const adminTransactionsQuerySchema = z
+  .object({
+    status: z.enum(PAYMENT_STATUSES).optional(),
+    search: z
+      .string()
+      .trim()
+      .max(100, "Search must be at most 100 characters")
+      .optional(),
+    from: optionalQueryDate,
+    to: optionalQueryDate,
+    page: pageSchema,
+    limit: pageLimitSchema,
+  })
+  .superRefine((value, ctx) => {
+    if (value.from && value.to && value.from.getTime() > value.to.getTime()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["to"],
+        message: "The end date must be after the start date",
+      });
+    }
+  });
+
+export type AdminTransactionsQuery = z.infer<
+  typeof adminTransactionsQuerySchema
+>;

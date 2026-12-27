@@ -1,4 +1,4 @@
-import { ObjectId } from "mongodb";
+import { ObjectId, type Filter } from "mongodb";
 import { env } from "../../config/env.js";
 import {
   initiateSslcommerzSession,
@@ -17,25 +17,38 @@ import {
   findSellerVisibility,
   releaseListingCheckoutLock,
 } from "../listings/repository.js";
+import type { PaginationMeta } from "../../utils/response.js";
 import { isPubliclyVisibleListing } from "../listings/service.js";
 import { createNotification } from "../notifications/repository.js";
+import { findUserIdsMatchingSearch } from "../orders/repository.js";
+import { toPaymentDto } from "./dto.js";
 import {
   findOrderByPaymentId,
+  findOrderIdsMatchingNumberSearch,
   findPaymentById,
   findPaymentByTransactionId,
+  findPayments,
+  findTransactionListingsByIds,
+  findTransactionOrdersByIds,
+  findTransactionUsersByIds,
   insertOrder,
   insertPayment,
   markPaymentPaid,
   markPaymentTerminal,
 } from "./repository.js";
 import type {
+  AdminTransactionDto,
   CheckoutInitiateResult,
   FinalizePaymentOutcome,
   OrderRecord,
+  PaymentDocument,
+  PaymentDto,
   PaymentRecord,
 } from "./types.js";
 import type {
+  AdminTransactionsQuery,
   InitiateCheckoutInput,
+  MyPaymentHistoryQuery,
   SslcommerzCancelInput,
   SslcommerzFailInput,
   SslcommerzIpnInput,
@@ -616,4 +629,140 @@ export async function handleGatewayAbort(
     listingId: payment.listingId.toHexString(),
   };
   return target === "failed" ? frontendFailUrl(params) : frontendCancelUrl(params);
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildMeta(page: number, limit: number, total: number): PaginationMeta {
+  return {
+    page,
+    limit,
+    total,
+    totalPages: total === 0 ? 0 : Math.ceil(total / limit),
+  };
+}
+
+export interface PaymentHistoryPage {
+  items: PaymentDto[];
+  meta: PaginationMeta;
+}
+
+export async function listMyPaymentHistory(
+  user: AuthenticatedUser,
+  query: MyPaymentHistoryQuery
+): Promise<PaymentHistoryPage> {
+  const callerId = new ObjectId(user.id);
+  const filter: Filter<PaymentDocument> =
+    query.role === "buyer" ? { buyerId: callerId } : { sellerId: callerId };
+  const skip = (query.page - 1) * query.limit;
+  const { records, total } = await findPayments(filter, skip, query.limit);
+  return {
+    items: records.map(toPaymentDto),
+    meta: buildMeta(query.page, query.limit, total),
+  };
+}
+
+async function hydrateAdminTransactions(
+  records: PaymentRecord[]
+): Promise<AdminTransactionDto[]> {
+  if (records.length === 0) return [];
+
+  const userIds = new Map<string, ObjectId>();
+  const listingIds = new Map<string, ObjectId>();
+  const orderIds = new Map<string, ObjectId>();
+  for (const record of records) {
+    userIds.set(record.buyerId.toHexString(), record.buyerId);
+    userIds.set(record.sellerId.toHexString(), record.sellerId);
+    listingIds.set(record.listingId.toHexString(), record.listingId);
+    if (record.orderId) {
+      orderIds.set(record.orderId.toHexString(), record.orderId);
+    }
+  }
+
+  const [users, listings, orders] = await Promise.all([
+    findTransactionUsersByIds([...userIds.values()]),
+    findTransactionListingsByIds([...listingIds.values()]),
+    findTransactionOrdersByIds([...orderIds.values()]),
+  ]);
+  const userMap = new Map(users.map((user) => [user._id.toHexString(), user]));
+  const listingMap = new Map(
+    listings.map((listing) => [listing._id.toHexString(), listing])
+  );
+  const orderMap = new Map(
+    orders.map((order) => [order._id.toHexString(), order])
+  );
+
+  return records.map((record) => {
+    const buyerUser = userMap.get(record.buyerId.toHexString());
+    const sellerUser = userMap.get(record.sellerId.toHexString());
+    const order = record.orderId
+      ? orderMap.get(record.orderId.toHexString())
+      : undefined;
+    return {
+      ...toPaymentDto(record),
+      orderNumber: order?.orderNumber ?? null,
+      listingTitle: listingMap.get(record.listingId.toHexString())?.title ?? null,
+      buyer: buyerUser
+        ? {
+            id: buyerUser._id.toHexString(),
+            name: buyerUser.name,
+            email: buyerUser.email,
+          }
+        : null,
+      seller: sellerUser
+        ? {
+            id: sellerUser._id.toHexString(),
+            name: sellerUser.name,
+            email: sellerUser.email,
+            businessName: sellerUser.businessName ?? null,
+          }
+        : null,
+    };
+  });
+}
+
+export interface AdminTransactionPage {
+  items: AdminTransactionDto[];
+  meta: PaginationMeta;
+}
+
+export async function listAdminTransactions(
+  query: AdminTransactionsQuery
+): Promise<AdminTransactionPage> {
+  const filter: Filter<PaymentDocument> = {};
+  if (query.status) filter.status = query.status;
+  if (query.from || query.to) {
+    const createdAt: { $gte?: Date; $lte?: Date } = {};
+    if (query.from) createdAt.$gte = query.from;
+    if (query.to) createdAt.$lte = query.to;
+    filter.createdAt = createdAt;
+  }
+
+  const search = query.search?.trim();
+  if (search) {
+    const pattern = new RegExp(escapeRegex(search), "i");
+    const or: Filter<PaymentDocument>[] = [
+      { transactionId: { $regex: pattern } },
+    ];
+    if (/^[a-f0-9]{24}$/i.test(search)) {
+      const objectId = new ObjectId(search);
+      or.push({ _id: objectId }, { orderId: objectId });
+    }
+    const orderIds = await findOrderIdsMatchingNumberSearch(pattern);
+    if (orderIds.length > 0) or.push({ orderId: { $in: orderIds } });
+    const userIds = await findUserIdsMatchingSearch(pattern);
+    if (userIds.length > 0) {
+      or.push({ buyerId: { $in: userIds } }, { sellerId: { $in: userIds } });
+    }
+    filter.$or = or;
+  }
+
+  const skip = (query.page - 1) * query.limit;
+  const { records, total } = await findPayments(filter, skip, query.limit);
+  return {
+    items: await hydrateAdminTransactions(records),
+    meta: buildMeta(query.page, query.limit, total),
+  };
 }

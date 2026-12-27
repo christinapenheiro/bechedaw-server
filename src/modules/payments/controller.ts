@@ -7,10 +7,14 @@ import {
   handleGatewayAbort,
   handlePaymentSuccessCallback,
   initiateCheckout,
+  listAdminTransactions,
+  listMyPaymentHistory,
   processPaymentIpn,
 } from "./service.js";
 import type {
+  AdminTransactionsQuery,
   InitiateCheckoutInput,
+  MyPaymentHistoryQuery,
   SslcommerzCancelInput,
   SslcommerzFailInput,
   SslcommerzIpnInput,
@@ -31,6 +35,40 @@ export async function handleInitiateCheckout(
   const user = requireUser(req);
   const result = await initiateCheckout(user, req.body as InitiateCheckoutInput);
   return sendSuccess(res, result, "Payment session initiated successfully", 201);
+}
+
+export async function handleGetMyPaymentHistory(
+  req: Request,
+  res: Response
+): Promise<Response> {
+  const user = requireUser(req);
+  const page = await listMyPaymentHistory(
+    user,
+    req.query as unknown as MyPaymentHistoryQuery
+  );
+  return sendSuccess(
+    res,
+    page.items,
+    "Payment history retrieved successfully",
+    200,
+    page.meta
+  );
+}
+
+export async function handleListAdminTransactions(
+  req: Request,
+  res: Response
+): Promise<Response> {
+  const page = await listAdminTransactions(
+    req.query as unknown as AdminTransactionsQuery
+  );
+  return sendSuccess(
+    res,
+    page.items,
+    "Transactions retrieved successfully",
+    200,
+    page.meta
+  );
 }
 
 export async function handleSuccessCallback(

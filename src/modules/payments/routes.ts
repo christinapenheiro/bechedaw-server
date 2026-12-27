@@ -7,12 +7,16 @@ import { asyncHandler } from "../../utils/asyncHandler.js";
 import {
   handleCancelCallback,
   handleFailCallback,
+  handleGetMyPaymentHistory,
   handleInitiateCheckout,
   handleIpn,
+  handleListAdminTransactions,
   handleSuccessCallback,
 } from "./controller.js";
 import {
+  adminTransactionsQuerySchema,
   initiateCheckoutSchema,
+  myPaymentHistoryQuerySchema,
   sslcommerzCancelSchema,
   sslcommerzFailSchema,
   sslcommerzIpnSchema,
@@ -28,6 +32,16 @@ paymentsRouter.post(
   requireRole("user", "seller"),
   validate({ body: initiateCheckoutSchema }),
   asyncHandler(handleInitiateCheckout)
+);
+
+paymentsRouter.get(
+  "/my-history",
+  verifyJwt,
+  verifyTokenSubject,
+  loadActiveUser,
+  requireRole("user", "seller"),
+  validate({ query: myPaymentHistoryQuerySchema }),
+  asyncHandler(handleGetMyPaymentHistory)
 );
 
 // Gateway-facing redirect callbacks: no JWT, verified server-side against
@@ -50,4 +64,19 @@ paymentsRouter.post(
   "/sslcommerz/ipn",
   validate({ body: sslcommerzIpnSchema }),
   asyncHandler(handleIpn)
+);
+
+export const adminTransactionsRouter = Router();
+
+adminTransactionsRouter.use(
+  verifyJwt,
+  verifyTokenSubject,
+  loadActiveUser,
+  requireRole("admin")
+);
+
+adminTransactionsRouter.get(
+  "/",
+  validate({ query: adminTransactionsQuerySchema }),
+  asyncHandler(handleListAdminTransactions)
 );
