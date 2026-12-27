@@ -61,3 +61,63 @@ export const listingIdParamSchema = z.object({
 });
 
 export type ListingIdParam = z.infer<typeof listingIdParamSchema>;
+
+const pageSchema = z.coerce.number().int().min(1).max(10_000).default(1);
+const pageLimitSchema = z.coerce
+  .number()
+  .int()
+  .min(1, "Limit must be at least 1")
+  .max(50, "Limit must be at most 50")
+  .default(20);
+
+export const adminUsersQuerySchema = z.object({
+  search: z
+    .string()
+    .trim()
+    .max(100, "Search must be at most 100 characters")
+    .optional(),
+  isBanned: z
+    .enum(["true", "false"], {
+      message: "isBanned must be true or false",
+    })
+    .transform((value) => value === "true")
+    .optional(),
+  page: pageSchema,
+  limit: pageLimitSchema,
+});
+
+export type AdminUsersQuery = z.infer<typeof adminUsersQuerySchema>;
+
+export const adminUserIdParamSchema = z.object({
+  id: z.string().trim().regex(OBJECT_ID_PATTERN, "Invalid user id"),
+});
+
+export type AdminUserIdParam = z.infer<typeof adminUserIdParamSchema>;
+
+export const banUserSchema = z.strictObject({
+  isBanned: z.boolean({ message: "isBanned must be a boolean" }),
+  reason: z
+    .string()
+    .trim()
+    .min(1, "Reason cannot be empty")
+    .max(300, "Reason must be at most 300 characters")
+    .optional(),
+});
+
+export type BanUserInput = z.infer<typeof banUserSchema>;
+
+export const promoteSellerSchema = z.strictObject({
+  businessName: z
+    .string()
+    .trim()
+    .min(2, "Business name must be at least 2 characters")
+    .max(100, "Business name must be at most 100 characters")
+    .optional(),
+  businessDescription: z
+    .string()
+    .trim()
+    .max(1000, "Business description must be at most 1000 characters")
+    .optional(),
+});
+
+export type PromoteSellerInput = z.infer<typeof promoteSellerSchema>;

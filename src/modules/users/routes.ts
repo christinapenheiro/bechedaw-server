@@ -6,13 +6,21 @@ import { verifyJwt } from "../../middleware/verifyJwt.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import {
   handleAddWishlistItem,
+  handleBanUser,
+  handleGetAdminUser,
   handleGetMe,
   handleGetWishlist,
+  handleListAdminUsers,
+  handlePromoteUser,
   handleRemoveWishlistItem,
   handleUpdateMe,
 } from "./controller.js";
 import {
+  adminUserIdParamSchema,
+  adminUsersQuerySchema,
+  banUserSchema,
   listingIdParamSchema,
+  promoteSellerSchema,
   updateProfileSchema,
   wishlistQuerySchema,
 } from "./validation.js";
@@ -53,4 +61,37 @@ usersRouter.delete(
   requireRole("user", "seller"),
   validate({ params: listingIdParamSchema }),
   asyncHandler(handleRemoveWishlistItem)
+);
+
+export const adminUsersRouter = Router();
+
+adminUsersRouter.use(
+  verifyJwt,
+  verifyTokenSubject,
+  loadActiveUser,
+  requireRole("admin")
+);
+
+adminUsersRouter.get(
+  "/",
+  validate({ query: adminUsersQuerySchema }),
+  asyncHandler(handleListAdminUsers)
+);
+
+adminUsersRouter.get(
+  "/:id",
+  validate({ params: adminUserIdParamSchema }),
+  asyncHandler(handleGetAdminUser)
+);
+
+adminUsersRouter.patch(
+  "/:id/ban",
+  validate({ params: adminUserIdParamSchema, body: banUserSchema }),
+  asyncHandler(handleBanUser)
+);
+
+adminUsersRouter.post(
+  "/:id/promote-seller",
+  validate({ params: adminUserIdParamSchema, body: promoteSellerSchema }),
+  asyncHandler(handlePromoteUser)
 );

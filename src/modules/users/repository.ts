@@ -1,4 +1,9 @@
-import { ObjectId, type ClientSession, type WithId } from "mongodb";
+import {
+  ObjectId,
+  type ClientSession,
+  type Filter,
+  type WithId,
+} from "mongodb";
 import { getDb } from "../../config/db.js";
 import { COLLECTIONS } from "../../config/indexes.js";
 import type {
@@ -67,6 +72,110 @@ export async function updateUserProfile(
     { _id: new ObjectId(id) },
     { $set: update },
     { returnDocument: "after" }
+  );
+}
+
+const ADMIN_USER_PROJECTION = {
+  name: 1,
+  email: 1,
+  emailVerified: 1,
+  image: 1,
+  phone: 1,
+  address: 1,
+  role: 1,
+  sellerStatus: 1,
+  businessName: 1,
+  businessDescription: 1,
+  isBanned: 1,
+  isSuspended: 1,
+  ratingAverage: 1,
+  ratingCount: 1,
+  createdAt: 1,
+  updatedAt: 1,
+} as const;
+
+export interface AdminUserListResult {
+  records: UserRecord[];
+  total: number;
+}
+
+/**
+ * Admin listing never projects credential/session fields; only the explicit
+ * allow-listed profile and moderation columns are returned.
+ */
+export async function listAdminUsers(
+  filter: Filter<UserDocument>,
+  skip: number,
+  limit: number
+): Promise<AdminUserListResult> {
+  const collection = usersCollection();
+  const [total, records] = await Promise.all([
+    collection.countDocuments(filter),
+    collection
+      .find(filter, { projection: ADMIN_USER_PROJECTION })
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
+      .toArray(),
+  ]);
+  return { records, total };
+}
+
+export async function findAdminUserById(
+  id: string
+): Promise<UserRecord | null> {
+  if (!ObjectId.isValid(id)) return null;
+  return usersCollection().findOne(
+    { _id: new ObjectId(id) },
+    { projection: ADMIN_USER_PROJECTION }
+  );
+}
+
+export async function updateUserBanStatus(
+  id: ObjectId,
+  isBanned: boolean,
+  updatedAt: Date,
+  session?: ClientSession
+): Promise<UserRecord | null> {
+  return usersCollection().findOneAndUpdate(
+    { _id: id, role: { $in: ["user", "seller"] } },
+    { $set: { isBanned, updatedAt } },
+    {
+      returnDocument: "after",
+      projection: ADMIN_USER_PROJECTION,
+      ...(session ? { session } : {}),
+    }
+  );
+}
+
+export interface PromoteUserPatch {
+  businessName: string;
+  businessDescription: string;
+  updatedAt: Date;
+}
+
+export async function promoteUserRecordToSeller(
+  id: ObjectId,
+  patch: PromoteUserPatch,
+  session?: ClientSession
+): Promise<UserRecord | null> {
+  return usersCollection().findOneAndUpdate(
+    { _id: id, role: "user", isBanned: { $ne: true } },
+    {
+      $set: {
+        role: "seller",
+        sellerStatus: "approved",
+        businessName: patch.businessName,
+        businessDescription: patch.businessDescription,
+        isSuspended: false,
+        updatedAt: patch.updatedAt,
+      },
+    },
+    {
+      returnDocument: "after",
+      projection: ADMIN_USER_PROJECTION,
+      ...(session ? { session } : {}),
+    }
   );
 }
 
