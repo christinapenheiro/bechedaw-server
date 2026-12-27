@@ -1,4 +1,4 @@
-import { ObjectId, type WithId } from "mongodb";
+import { ObjectId, type ClientSession, type WithId } from "mongodb";
 import { getDb } from "../../config/db.js";
 import { COLLECTIONS } from "../../config/indexes.js";
 import type {
@@ -67,6 +67,51 @@ export async function updateUserProfile(
     { _id: new ObjectId(id) },
     { $set: update },
     { returnDocument: "after" }
+  );
+}
+
+export interface PublicUserSummaryRecord {
+  _id: ObjectId;
+  name: string;
+  image?: string | null;
+}
+
+export async function findPublicUserSummaries(
+  ids: ObjectId[],
+  session?: ClientSession
+): Promise<PublicUserSummaryRecord[]> {
+  if (ids.length === 0) return [];
+  return usersCollection()
+    .find(
+      { _id: { $in: ids } },
+      {
+        projection: { name: 1, image: 1 },
+        ...(session ? { session } : {}),
+      }
+    )
+    .toArray() as Promise<PublicUserSummaryRecord[]>;
+}
+
+/**
+ * Stores the recomputed seller trust score inside the same transaction that
+ * inserts/deletes a review.
+ */
+export async function updateUserRatingStats(
+  userId: ObjectId,
+  ratingAverage: number,
+  ratingCount: number,
+  session?: ClientSession
+): Promise<void> {
+  await usersCollection().updateOne(
+    { _id: userId },
+    {
+      $set: {
+        ratingAverage,
+        ratingCount,
+        updatedAt: new Date(),
+      },
+    },
+    session ? { session } : undefined
   );
 }
 

@@ -12,6 +12,18 @@ export interface ReviewDocument {
 
 export type ReviewRecord = WithId<ReviewDocument>;
 
+export interface ReviewReviewerDto {
+  id: string;
+  name: string;
+  image: string | null;
+}
+
+export interface ReviewListingDto {
+  id: string;
+  title: string;
+  image: string | null;
+}
+
 export interface ReviewDto {
   id: string;
   orderId: string;
@@ -21,4 +33,8 @@ export interface ReviewDto {
   rating: number;
   comment: string;
   createdAt: Date;
+  /** Present on list/public responses that join safe display context. */
+  reviewer?: ReviewReviewerDto;
+  listing?: ReviewListingDto | null;
+  orderNumber?: string;
 }
