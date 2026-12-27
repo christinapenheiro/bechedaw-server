@@ -768,6 +768,22 @@ export async function listAdminListings(
   return { items, meta: buildMeta(query.page, query.limit, total) };
 }
 
+/**
+ * Admin seller overview helper: newest non-deleted listings for one seller.
+ */
+export async function listSellerListingsForAdmin(
+  sellerId: string,
+  limit = 50
+): Promise<AdminListingDto[]> {
+  const { records } = await findListings(
+    { sellerId: new ObjectId(sellerId), isDeleted: { $ne: true } },
+    LISTING_SORTS.newest,
+    0,
+    limit
+  );
+  return attachAdminRelations(records);
+}
+
 export async function moderateListing(
   listingId: string,
   input: ModerateListingInput

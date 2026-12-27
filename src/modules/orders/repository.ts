@@ -103,6 +103,101 @@ export async function findOrderPartiesByIds(
  * Finds users by display name or email for Admin order search. Returns only
  * ids so private account fields never leak through order responses.
  */
+export interface SellerSalesAggregate {
+  totalOrders: number;
+  completedOrders: number;
+  activeOrders: number;
+  refundedOrders: number;
+  cancelledOrders: number;
+  paidAmount: number;
+  completedPayoutAmount: number;
+  escrowHeldAmount: number;
+  refundedAmount: number;
+}
+
+export async function aggregateSellerSales(
+  sellerId: ObjectId
+): Promise<SellerSalesAggregate> {
+  const [row] = await ordersCollection()
+    .aggregate<SellerSalesAggregate & { _id: null }>([
+      { $match: { sellerId } },
+      {
+        $group: {
+          _id: null,
+          totalOrders: { $sum: 1 },
+          completedOrders: {
+            $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] },
+          },
+          activeOrders: {
+            $sum: {
+              $cond: [
+                { $in: ["$status", ["confirmed", "shipped", "delivered"]] },
+                1,
+                0,
+              ],
+            },
+          },
+          refundedOrders: {
+            $sum: { $cond: [{ $eq: ["$status", "refunded"] }, 1, 0] },
+          },
+          cancelledOrders: {
+            $sum: { $cond: [{ $eq: ["$status", "cancelled"] }, 1, 0] },
+          },
+          paidAmount: {
+            $sum: {
+              $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$amount", 0],
+            },
+          },
+          completedPayoutAmount: {
+            $sum: {
+              $cond: [
+                { $eq: ["$status", "completed"] },
+                "$sellerPayoutAmount",
+                0,
+              ],
+            },
+          },
+          escrowHeldAmount: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ["$paymentStatus", "paid"] },
+                    { $eq: ["$escrowStatus", "held"] },
+                  ],
+                },
+                "$sellerPayoutAmount",
+                0,
+              ],
+            },
+          },
+          refundedAmount: {
+            $sum: {
+              $cond: [
+                { $eq: ["$paymentStatus", "refunded"] },
+                "$amount",
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ])
+    .toArray();
+
+  return {
+    totalOrders: row?.totalOrders ?? 0,
+    completedOrders: row?.completedOrders ?? 0,
+    activeOrders: row?.activeOrders ?? 0,
+    refundedOrders: row?.refundedOrders ?? 0,
+    cancelledOrders: row?.cancelledOrders ?? 0,
+    paidAmount: row?.paidAmount ?? 0,
+    completedPayoutAmount: row?.completedPayoutAmount ?? 0,
+    escrowHeldAmount: row?.escrowHeldAmount ?? 0,
+    refundedAmount: row?.refundedAmount ?? 0,
+  };
+}
+
 export async function findUserIdsMatchingSearch(
   pattern: RegExp
 ): Promise<ObjectId[]> {

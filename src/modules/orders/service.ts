@@ -21,6 +21,7 @@ import type {
   PaymentRecord,
 } from "../payments/types.js";
 import {
+  aggregateSellerSales,
   findOrderById,
   findOrders,
   findOrderPartiesByIds,
@@ -556,6 +557,52 @@ export async function requestOrderRefund(
   });
 
   return hydrateOrder(updated);
+}
+
+/**
+ * Admin user detail helper: latest orders placed by a buyer.
+ */
+export async function listBuyerOrdersForAdmin(
+  buyerId: string,
+  limit = 20
+): Promise<OrderDto[]> {
+  const { records } = await findOrders(
+    { buyerId: newObjectId(buyerId) },
+    0,
+    limit
+  );
+  return hydrateOrders(records);
+}
+
+export interface SellerSalesSummary {
+  totalOrders: number;
+  completedOrders: number;
+  activeOrders: number;
+  refundedOrders: number;
+  cancelledOrders: number;
+  paidAmount: number;
+  completedPayoutAmount: number;
+  escrowHeldAmount: number;
+  refundedAmount: number;
+  recentOrders: OrderDto[];
+}
+
+/**
+ * Admin seller overview helper: aggregate sales metrics plus recent orders.
+ */
+export async function getSellerSalesSummary(
+  sellerId: string,
+  recentLimit = 10
+): Promise<SellerSalesSummary> {
+  const sellerObjectId = newObjectId(sellerId);
+  const [aggregate, { records }] = await Promise.all([
+    aggregateSellerSales(sellerObjectId),
+    findOrders({ sellerId: sellerObjectId }, 0, recentLimit),
+  ]);
+  return {
+    ...aggregate,
+    recentOrders: await hydrateOrders(records),
+  };
 }
 
 export async function listAdminOrders(
