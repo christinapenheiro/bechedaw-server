@@ -5,17 +5,23 @@ import { validate } from "../../middleware/validate.js";
 import { verifyJwt } from "../../middleware/verifyJwt.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import {
+  handleGetAdminSellerOverview,
   handleGetDocument,
   handleGetMyApplications,
+  handleListAdminSellers,
   handleListSellerApplications,
   handleReviewSellerApplication,
   handleSubmitSellerApplication,
+  handleSuspendSeller,
 } from "./controller.js";
 import {
+  adminSellerListQuerySchema,
   createSellerApplicationSchema,
   reviewSellerApplicationSchema,
+  sellerAccountIdParamSchema,
   sellerApplicationIdParamSchema,
   sellerApplicationListQuerySchema,
+  suspendSellerSchema,
 } from "./validation.js";
 
 export const sellerApplicationsRouter = Router();
@@ -70,4 +76,34 @@ adminSellerApplicationsRouter.patch(
     body: reviewSellerApplicationSchema,
   }),
   asyncHandler(handleReviewSellerApplication)
+);
+
+export const adminSellersRouter = Router();
+
+adminSellersRouter.use(
+  verifyJwt,
+  verifyTokenSubject,
+  loadActiveUser,
+  requireRole("admin")
+);
+
+adminSellersRouter.get(
+  "/",
+  validate({ query: adminSellerListQuerySchema }),
+  asyncHandler(handleListAdminSellers)
+);
+
+adminSellersRouter.get(
+  "/:id/overview",
+  validate({ params: sellerAccountIdParamSchema }),
+  asyncHandler(handleGetAdminSellerOverview)
+);
+
+adminSellersRouter.patch(
+  "/:id/suspend",
+  validate({
+    params: sellerAccountIdParamSchema,
+    body: suspendSellerSchema,
+  }),
+  asyncHandler(handleSuspendSeller)
 );

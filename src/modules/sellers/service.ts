@@ -1,34 +1,48 @@
-import { ObjectId } from "mongodb";
+import { ObjectId, type Filter } from "mongodb";
 import { getPrivateDocumentUrl } from "../../config/storage.js";
 import type { AuthenticatedUser } from "../../types/auth.js";
 import { ApiError } from "../../utils/ApiError.js";
 import type { PaginationMeta } from "../../utils/response.js";
 import { withOptionalTransaction } from "../../utils/transaction.js";
+import { listSellerListingsForAdmin } from "../listings/service.js";
 import {
   createNotification,
   notifyAllAdmins,
 } from "../notifications/repository.js";
+import { getSellerSalesSummary } from "../orders/service.js";
 import {
+  countNonDeletedListingsBySellerIds,
+  countOrdersBySellerIds,
   findApplicationById,
   findApplicationsByUser,
   findLatestApplication,
   findPendingApplication,
+  findSellerAccountById,
   findUserForSellerReview,
   insertApplication,
   listApplicationsForAdmin,
+  listSellerAccountsForAdmin,
   reviewPendingApplication,
+  updateSellerSuspension,
   updateUserForSellerReview,
+  type AdminSellerListResult,
+  type AdminSellerUserDocument,
+  type AdminSellerUserRecord,
 } from "./repository.js";
 import type {
+  AdminSellerAccountDto,
   AdminSellerApplicationDto,
+  AdminSellerOverviewDto,
   NidDocumentMeta,
   SellerApplicationDto,
   SellerApplicationRecord,
 } from "./types.js";
 import type {
+  AdminSellerListQuery,
   CreateSellerApplicationInput,
   ReviewSellerApplicationInput,
   SellerApplicationListQuery,
+  SuspendSellerInput,
 } from "./validation.js";
 
 const DOCUMENT_FORMATS: Record<string, string> = {
@@ -46,10 +60,12 @@ export function toSellerApplicationDto(
     applicationType: record.applicationType,
     businessName: record.businessName,
     businessDescription: record.businessDescription,
-    nidOrDocument: {
-      mimeType: record.nidOrDocument.mimeType,
-      sizeBytes: record.nidOrDocument.sizeBytes,
-    },
+    nidOrDocument: record.nidOrDocument
+      ? {
+          mimeType: record.nidOrDocument.mimeType,
+          sizeBytes: record.nidOrDocument.sizeBytes,
+        }
+      : null,
     status: record.status,
     rejectionReason: record.rejectionReason ?? null,
     reviewedBy: record.reviewedBy ? record.reviewedBy.toHexString() : null,
@@ -335,9 +351,181 @@ export async function getSellerDocumentSignedUrl(
     );
   }
 
+  if (!application.nidOrDocument?.storageKey) {
+    throw new ApiError(
+      404,
+      "No identity document is attached to this application.",
+      "DOCUMENT_NOT_FOUND"
+    );
+  }
+
   const expiresIn = 300;
   return {
-    signedUrl: getPrivateDocumentUrl(application.nidOrDocument.storageKey, expiresIn),
+    signedUrl: getPrivateDocumentUrl(
+      application.nidOrDocument.storageKey,
+      expiresIn
+    ),
     expiresIn,
+  };
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function toAdminSellerAccountDto(
+  record: AdminSellerUserRecord,
+  counts: { listingsCount: number; salesCount: number }
+): AdminSellerAccountDto {
+  return {
+    id: record._id.toHexString(),
+    name: record.name,
+    email: record.email,
+    phone: record.phone ?? null,
+    image: record.image ?? null,
+    businessName: record.businessName ?? null,
+    businessDescription: record.businessDescription ?? null,
+    sellerStatus: record.sellerStatus ?? null,
+    isSuspended: Boolean(record.isSuspended),
+    isBanned: Boolean(record.isBanned),
+    ratingAverage: record.ratingAverage ?? 0,
+    ratingCount: record.ratingCount ?? 0,
+    listingsCount: counts.listingsCount,
+    salesCount: counts.salesCount,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+export interface AdminSellerPage {
+  items: AdminSellerAccountDto[];
+  meta: PaginationMeta;
+}
+
+export async function listAdminSellers(
+  query: AdminSellerListQuery
+): Promise<AdminSellerPage> {
+  const filter: Filter<AdminSellerUserDocument> = { role: "seller" };
+  if (query.sellerStatus) filter.sellerStatus = query.sellerStatus;
+  if (query.isSuspended !== undefined) filter.isSuspended = query.isSuspended;
+
+  const search = query.search?.trim();
+  if (search) {
+    const pattern = new RegExp(escapeRegex(search), "i");
+    filter.$or = [
+      { name: { $regex: pattern } },
+      { email: { $regex: pattern } },
+      { businessName: { $regex: pattern } },
+    ];
+  }
+
+  const skip = (query.page - 1) * query.limit;
+  const { records, total }: AdminSellerListResult =
+    await listSellerAccountsForAdmin(filter, skip, query.limit);
+  const sellerIds = records.map((record) => record._id);
+  const [listingCounts, orderCounts] = await Promise.all([
+    countNonDeletedListingsBySellerIds(sellerIds),
+    countOrdersBySellerIds(sellerIds),
+  ]);
+
+  const items = records.map((record) => {
+    const id = record._id.toHexString();
+    return toAdminSellerAccountDto(record, {
+      listingsCount: listingCounts.get(id) ?? 0,
+      salesCount: orderCounts.get(id) ?? 0,
+    });
+  });
+
+  return {
+    items,
+    meta: {
+      page: query.page,
+      limit: query.limit,
+      total,
+      totalPages: total === 0 ? 0 : Math.ceil(total / query.limit),
+    },
+  };
+}
+
+export async function setSellerSuspension(
+  sellerId: string,
+  input: SuspendSellerInput
+): Promise<{ _id: string; isSuspended: boolean }> {
+  const seller = await findSellerAccountById(sellerId);
+  if (!seller) {
+    throw new ApiError(404, "Seller not found.", "SELLER_NOT_FOUND");
+  }
+
+  if (Boolean(seller.isSuspended) === input.isSuspended) {
+    return {
+      _id: seller._id.toHexString(),
+      isSuspended: Boolean(seller.isSuspended),
+    };
+  }
+
+  const now = new Date();
+  const reason = input.reason?.trim() || null;
+
+  const updated = await withOptionalTransaction(async (session) => {
+    const next = await updateSellerSuspension(
+      seller._id,
+      input.isSuspended,
+      now,
+      session
+    );
+    if (!next) {
+      throw new ApiError(404, "Seller not found.", "SELLER_NOT_FOUND");
+    }
+
+    await createNotification(
+      {
+        recipientId: seller._id,
+        type: "admin_action",
+        title: input.isSuspended
+          ? "Seller account suspended"
+          : "Seller account reinstated",
+        message: input.isSuspended
+          ? `Your seller account has been suspended by an administrator.${
+              reason ? ` Reason: ${reason}` : ""
+            } Your listings are hidden from the marketplace until the suspension is lifted.`
+          : `Your seller account suspension has been lifted.${
+              reason ? ` Reason: ${reason}` : ""
+            } You can use your seller dashboard again.`,
+      },
+      session
+    );
+
+    return next;
+  });
+
+  return {
+    _id: updated._id.toHexString(),
+    isSuspended: Boolean(updated.isSuspended),
+  };
+}
+
+export async function getAdminSellerOverview(
+  sellerId: string
+): Promise<AdminSellerOverviewDto> {
+  const seller = await findSellerAccountById(sellerId);
+  if (!seller) {
+    throw new ApiError(404, "Seller not found.", "SELLER_NOT_FOUND");
+  }
+
+  const canonicalId = seller._id.toHexString();
+  const [listings, listingCounts, orderCounts, sales] = await Promise.all([
+    listSellerListingsForAdmin(canonicalId),
+    countNonDeletedListingsBySellerIds([seller._id]),
+    countOrdersBySellerIds([seller._id]),
+    getSellerSalesSummary(canonicalId),
+  ]);
+
+  return {
+    seller: toAdminSellerAccountDto(seller, {
+      listingsCount: listingCounts.get(canonicalId) ?? listings.length,
+      salesCount: orderCounts.get(canonicalId) ?? sales.totalOrders,
+    }),
+    listings,
+    sales,
   };
 }

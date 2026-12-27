@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_FILE_BYTES } from "../../shared/constants/index.js";
+import { MAX_FILE_BYTES, SELLER_STATUSES } from "../../shared/constants/index.js";
 
 const OBJECT_ID_PATTERN = /^[a-f0-9]{24}$/i;
 
@@ -86,3 +86,55 @@ export const sellerApplicationListQuerySchema = z.object({
 export type SellerApplicationListQuery = z.infer<
   typeof sellerApplicationListQuerySchema
 >;
+
+const pageSchema = z.coerce.number().int().min(1).max(10_000).default(1);
+const pageLimitSchema = z.coerce
+  .number()
+  .int()
+  .min(1, "Limit must be at least 1")
+  .max(50, "Limit must be at most 50")
+  .default(20);
+
+const optionalTrimmedText = (max: number, label: string) =>
+  z
+    .string()
+    .trim()
+    .max(max, `${label} must be at most ${max} characters`)
+    .optional();
+
+export const adminSellerListQuerySchema = z.object({
+  sellerStatus: z
+    .enum(SELLER_STATUSES, {
+      message: "Seller status must be pending, approved, or rejected",
+    })
+    .optional(),
+  search: optionalTrimmedText(100, "Search"),
+  isSuspended: z
+    .enum(["true", "false"], {
+      message: "isSuspended must be true or false",
+    })
+    .transform((value) => value === "true")
+    .optional(),
+  page: pageSchema,
+  limit: pageLimitSchema,
+});
+
+export type AdminSellerListQuery = z.infer<typeof adminSellerListQuerySchema>;
+
+export const sellerAccountIdParamSchema = z.object({
+  id: z.string().trim().regex(OBJECT_ID_PATTERN, "Invalid seller id"),
+});
+
+export type SellerAccountIdParam = z.infer<typeof sellerAccountIdParamSchema>;
+
+export const suspendSellerSchema = z.strictObject({
+  isSuspended: z.boolean({ message: "isSuspended must be a boolean" }),
+  reason: z
+    .string()
+    .trim()
+    .min(1, "Reason cannot be empty")
+    .max(300, "Reason must be at most 300 characters")
+    .optional(),
+});
+
+export type SuspendSellerInput = z.infer<typeof suspendSellerSchema>;
