@@ -15,18 +15,20 @@ import {
   listingsRouter,
   sellerListingsRouter,
 } from "./modules/listings/routes.js";
+import { notificationsRouter } from "./modules/notifications/routes.js";
 import {
   adminSellerApplicationsRouter,
+  adminSellersRouter,
   sellerApplicationsRouter,
 } from "./modules/sellers/routes.js";
 import { adminOrdersRouter, ordersRouter } from "./modules/orders/routes.js";
-import { paymentsRouter } from "./modules/payments/routes.js";
+import { adminTransactionsRouter, paymentsRouter } from "./modules/payments/routes.js";
 import {
   adminReviewsRouter,
   reviewsRouter,
 } from "./modules/reviews/routes.js";
 import { uploadsRouter } from "./modules/uploads/routes.js";
-import { usersRouter } from "./modules/users/routes.js";
+import { adminUsersRouter, usersRouter } from "./modules/users/routes.js";
 import { sendSuccess } from "./utils/response.js";
 
 export function createApp(auth: Auth): Express {
@@ -77,10 +79,13 @@ export function createApp(auth: Auth): Express {
 
   // API v1 module routers
   app.use("/api/v1/users", usersRouter);
+  app.use("/api/v1/admin/users", adminUsersRouter);
+  app.use("/api/v1/notifications", notificationsRouter);
   app.use("/api/v1/contact", contactRouter);
   app.use("/api/v1/uploads", uploadsRouter);
   app.use("/api/v1/seller-applications", sellerApplicationsRouter);
   app.use("/api/v1/admin/seller-applications", adminSellerApplicationsRouter);
+  app.use("/api/v1/admin/sellers", adminSellersRouter);
   app.use("/api/v1/admin/categories", adminCategoriesRouter);
   app.use("/api/v1/categories", categoriesRouter);
   app.use("/api/v1/listings", listingsRouter);
@@ -91,6 +96,7 @@ export function createApp(auth: Auth): Express {
   app.use("/api/v1/orders", ordersRouter);
   app.use("/api/v1/admin/orders", adminOrdersRouter);
   app.use("/api/v1/payments", paymentsRouter);
+  app.use("/api/v1/admin/transactions", adminTransactionsRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

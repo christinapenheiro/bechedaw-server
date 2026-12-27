@@ -19,6 +19,7 @@ export async function ensureIndexes(db: Db): Promise<void> {
   await Promise.all([
     // users (aligned with Better Auth "user" collection)
     db.collection(COLLECTIONS.USERS).createIndex({ email: 1 }, { unique: true }),
+    db.collection(COLLECTIONS.USERS).createIndex({ role: 1, createdAt: -1 }),
 
     // categories
     db.collection(COLLECTIONS.CATEGORIES).createIndex({ name: 1 }, { unique: true }),
@@ -60,7 +61,9 @@ export async function ensureIndexes(db: Db): Promise<void> {
     // payments (intent + verified transaction ledger)
     db.collection(COLLECTIONS.PAYMENTS).createIndex({ transactionId: 1 }, { unique: true }),
     db.collection(COLLECTIONS.PAYMENTS).createIndex({ buyerId: 1, createdAt: -1 }),
+    db.collection(COLLECTIONS.PAYMENTS).createIndex({ sellerId: 1, createdAt: -1 }),
     db.collection(COLLECTIONS.PAYMENTS).createIndex({ status: 1, createdAt: -1 }),
+    db.collection(COLLECTIONS.PAYMENTS).createIndex({ createdAt: -1 }),
 
     // orders (created post-verified payment; 1 payment = max 1 order)
     db.collection(COLLECTIONS.ORDERS).createIndex({ paymentId: 1 }, { unique: true }),
@@ -77,6 +80,10 @@ export async function ensureIndexes(db: Db): Promise<void> {
     db.collection(COLLECTIONS.NOTIFICATIONS).createIndex({
       recipientId: 1,
       isRead: 1,
+      createdAt: -1,
+    }),
+    db.collection(COLLECTIONS.NOTIFICATIONS).createIndex({
+      recipientId: 1,
       createdAt: -1,
     }),
 
