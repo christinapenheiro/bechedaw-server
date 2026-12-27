@@ -6,6 +6,23 @@ import type {
   PaymentStatus,
 } from "../../shared/constants/index.js";
 
+export interface PaymentDto {
+  id: string;
+  transactionId: string;
+  orderId: string | null;
+  listingId: string;
+  buyerId: string;
+  sellerId: string;
+  amount: number;
+  currency: "BDT";
+  method: string;
+  status: PaymentStatus;
+  refundRefId: string | null;
+  refundedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface ShippingAddress {
   recipientName: string;
   phone: string;

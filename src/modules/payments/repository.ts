@@ -31,6 +31,19 @@ export async function findPaymentById(
   );
 }
 
+export async function findPaymentsByIds(
+  ids: ObjectId[],
+  session?: ClientSession
+): Promise<PaymentRecord[]> {
+  if (ids.length === 0) return [];
+  return paymentsCollection()
+    .find(
+      { _id: { $in: ids } },
+      session ? { session } : undefined
+    )
+    .toArray();
+}
+
 export async function insertPayment(
   record: PaymentRecord,
   session?: ClientSession
@@ -76,6 +89,29 @@ export async function markPaymentTerminal(
   return paymentsCollection().findOneAndUpdate(
     { _id: paymentId, status: "pending" },
     { $set: { status, updatedAt } },
+    { returnDocument: "after", ...(session ? { session } : {}) }
+  );
+}
+
+export interface PaymentRefundedPatch {
+  refundRefId: string;
+  refundedAt: Date;
+  updatedAt: Date;
+}
+
+/**
+ * Conditional transition `paid -> refunded`. Only called after the
+ * SSLCommerz Refund API has verified success, and never downgrades/duplicates
+ * an already refunded payment.
+ */
+export async function markPaymentRefunded(
+  paymentId: ObjectId,
+  patch: PaymentRefundedPatch,
+  session?: ClientSession
+): Promise<PaymentRecord | null> {
+  return paymentsCollection().findOneAndUpdate(
+    { _id: paymentId, status: "paid" },
+    { $set: { status: "refunded", ...patch } },
     { returnDocument: "after", ...(session ? { session } : {}) }
   );
 }

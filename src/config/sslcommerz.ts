@@ -129,6 +129,95 @@ export async function initiateSslcommerzSession(
 }
 
 /**
+ * Normalizes a Refund API response. Only a verified `success` status with a
+ * non-empty gateway refund reference is accepted; all other shapes are failures.
+ */
+export function parseSslcommerzRefundResponse(
+  response: unknown
+): { ok: true; refundRefId: string } | { ok: false; reason: string } {
+  if (!response || typeof response !== "object" || Array.isArray(response)) {
+    return { ok: false, reason: "invalid_response" };
+  }
+  const record = response as {
+    status?: unknown;
+    refund_ref_id?: unknown;
+    errorReason?: unknown;
+    failedreason?: unknown;
+  };
+  const status =
+    typeof record.status === "string" ? record.status.trim().toLowerCase() : "";
+  if (status !== "success") {
+    const reason =
+      typeof record.errorReason === "string" && record.errorReason.trim().length > 0
+        ? record.errorReason.trim().slice(0, 200)
+        : typeof record.failedreason === "string" && record.failedreason.trim().length > 0
+          ? record.failedreason.trim().slice(0, 200)
+          : "gateway_rejected";
+    return { ok: false, reason };
+  }
+
+  const refundRefId =
+    typeof record.refund_ref_id === "string" ? record.refund_ref_id.trim() : "";
+  if (!refundRefId) {
+    return { ok: false, reason: "missing_refund_reference" };
+  }
+
+  return { ok: true, refundRefId };
+}
+
+/**
+ * Calls the SSLCommerz Refund API. Only a verified gateway success returns a
+ * refund reference; callers must not mark payments/orders refunded otherwise.
+ */
+export async function initiateSslcommerzRefund(input: {
+  bankTranId: string;
+  refundAmount: number;
+  refundRemarks: string;
+  referenceId: string;
+}): Promise<{ refundRefId: string }> {
+  const client = createClient();
+
+  let response: unknown;
+  try {
+    response = await withGatewayTimeout(
+      client.initiateRefund({
+        refund_amount: input.refundAmount,
+        // The SDK concatenates these directly into a GET query string, so
+        // percent-encode user/admin-supplied text before handing it over.
+        refund_remarks: encodeURIComponent(input.refundRemarks.slice(0, 255)),
+        bank_tran_id: encodeURIComponent(input.bankTranId),
+        refe_id: encodeURIComponent(input.referenceId),
+      })
+    );
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    console.error(
+      "[payments] SSLCommerz refund request failed:",
+      error instanceof Error ? error.message : "gateway request error"
+    );
+    throw new ApiError(
+      502,
+      "The refund could not be processed by the payment gateway. Please try again.",
+      "PAYMENT_GATEWAY_ERROR"
+    );
+  }
+
+  const parsed = parseSslcommerzRefundResponse(response);
+  if (!parsed.ok) {
+    console.error(
+      `[payments] SSLCommerz refund rejected (${parsed.reason.slice(0, 200)}).`
+    );
+    throw new ApiError(
+      502,
+      "The refund could not be processed by the payment gateway. Please try again.",
+      "PAYMENT_GATEWAY_ERROR"
+    );
+  }
+
+  return { refundRefId: parsed.refundRefId };
+}
+
+/**
  * Server-side verification using SSLCommerz's Validation API. The callback's
  * own `status`/`amount` fields are never trusted without this lookup.
  */
