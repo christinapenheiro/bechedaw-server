@@ -71,10 +71,12 @@ export async function ensureIndexes(db: Db): Promise<void> {
     db.collection(COLLECTIONS.ORDERS).createIndex({ buyerId: 1, createdAt: -1 }),
     db.collection(COLLECTIONS.ORDERS).createIndex({ sellerId: 1, status: 1, createdAt: -1 }),
     db.collection(COLLECTIONS.ORDERS).createIndex({ status: 1, escrowStatus: 1, createdAt: -1 }),
+    db.collection(COLLECTIONS.ORDERS).createIndex({ createdAt: -1 }),
 
     // reviews (max 1 review per completed order)
     db.collection(COLLECTIONS.REVIEWS).createIndex({ orderId: 1 }, { unique: true }),
     db.collection(COLLECTIONS.REVIEWS).createIndex({ sellerId: 1, createdAt: -1 }),
+    db.collection(COLLECTIONS.REVIEWS).createIndex({ reviewerId: 1, createdAt: -1 }),
 
     // notifications (Collection #7 — mandatory persistent in-app)
     db.collection(COLLECTIONS.NOTIFICATIONS).createIndex({

@@ -5,6 +5,11 @@ import { toNodeHandler } from "better-auth/node";
 import type { Auth } from "./auth/betterAuth.js";
 import { env } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
+import { aiRouter } from "./modules/ai/routes.js";
+import {
+  adminAnalyticsRouter,
+  analyticsRouter,
+} from "./modules/analytics/routes.js";
 import {
   adminCategoriesRouter,
   categoriesRouter,
@@ -97,6 +102,9 @@ export function createApp(auth: Auth): Express {
   app.use("/api/v1/admin/orders", adminOrdersRouter);
   app.use("/api/v1/payments", paymentsRouter);
   app.use("/api/v1/admin/transactions", adminTransactionsRouter);
+  app.use("/api/v1/ai", aiRouter);
+  app.use("/api/v1/analytics", analyticsRouter);
+  app.use("/api/v1/admin/analytics", adminAnalyticsRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
