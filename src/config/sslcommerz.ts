@@ -1,9 +1,54 @@
-/// <reference path="../types/sslcommerz-lts.d.ts" />
-import SSLCommerzPayment from "sslcommerz-lts";
+import { createRequire } from "node:module";
 import { env } from "./env.js";
 import { ApiError } from "../utils/ApiError.js";
 
 const GATEWAY_TIMEOUT_MS = 15_000;
+
+interface SslcommerzClient {
+  init(payload: Record<string, unknown>): Promise<unknown>;
+  validate(payload: { val_id: string }): Promise<unknown>;
+  initiateRefund(payload: {
+    refund_amount: number | string;
+    refund_remarks?: string;
+    bank_tran_id: string;
+    refe_id: string;
+  }): Promise<unknown>;
+}
+
+type SslcommerzClientConstructor = new (
+  storeId: string,
+  storePassword: string,
+  live?: boolean
+) => SslcommerzClient;
+
+const require = createRequire(import.meta.url);
+let cachedClientConstructor: SslcommerzClientConstructor | null = null;
+
+/**
+ * sslcommerz-lts ships without TypeScript declarations and is CommonJS-only.
+ * Load it through createRequire with an explicit local type so the build does
+ * not depend on ambient .d.ts files being picked up by the deployment compiler.
+ */
+function getClientConstructor(): SslcommerzClientConstructor {
+  if (cachedClientConstructor) return cachedClientConstructor;
+
+  const loaded: unknown = require("sslcommerz-lts");
+  const candidate =
+    loaded && typeof loaded === "object" && "default" in loaded
+      ? (loaded as { default?: unknown }).default
+      : loaded;
+
+  if (typeof candidate !== "function") {
+    throw new ApiError(
+      503,
+      "Online payment is not configured. Please contact support.",
+      "PAYMENT_GATEWAY_NOT_CONFIGURED"
+    );
+  }
+
+  cachedClientConstructor = candidate as SslcommerzClientConstructor;
+  return cachedClientConstructor;
+}
 
 export type SslcommerzValidationResult = Record<string, unknown>;
 
@@ -11,7 +56,7 @@ export function isSslcommerzConfigured(): boolean {
   return Boolean(env.SSLCOMMERZ_STORE_ID && env.SSLCOMMERZ_STORE_PASSWORD);
 }
 
-function createClient(): SSLCommerzPayment {
+function createClient(): SslcommerzClient {
   if (!env.SSLCOMMERZ_STORE_ID || !env.SSLCOMMERZ_STORE_PASSWORD) {
     throw new ApiError(
       503,
@@ -19,7 +64,8 @@ function createClient(): SSLCommerzPayment {
       "PAYMENT_GATEWAY_NOT_CONFIGURED"
     );
   }
-  return new SSLCommerzPayment(
+  const SslcommerzPayment = getClientConstructor();
+  return new SslcommerzPayment(
     env.SSLCOMMERZ_STORE_ID,
     env.SSLCOMMERZ_STORE_PASSWORD,
     env.SSLCOMMERZ_IS_LIVE

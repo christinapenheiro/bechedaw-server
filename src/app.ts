@@ -1,4 +1,4 @@
-/// <reference path="./types/express.d.ts" />
+import "./types/express.js";
 import cors from "cors";
 import express, { Express } from "express";
 import helmet from "helmet";
