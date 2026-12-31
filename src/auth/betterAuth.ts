@@ -8,6 +8,7 @@ import { COLLECTIONS } from "../config/indexes.js";
 import { SELLER_STATUSES } from "../shared/constants/index.js";
 
 const ROLE_VALUES = new Set<string>(["user", "seller"]);
+const isHttpsDeployment = env.BACKEND_URL.startsWith("https://");
 
 interface SignUpValidationError {
   field: string;
@@ -70,8 +71,11 @@ export function createAuth(db: Db, client: MongoClient) {
     advanced: {
       defaultCookieAttributes: {
         httpOnly: true,
-        sameSite: "lax",
-        secure: env.NODE_ENV === "production",
+        // Production client and API are deployed on separate HTTPS origins,
+        // so session cookies must be SameSite=None; Secure to be sent on
+        // cross-site fetch requests. Local HTTP development stays Lax.
+        sameSite: isHttpsDeployment ? "none" : "lax",
+        secure: isHttpsDeployment,
       },
     },
     rateLimit: {

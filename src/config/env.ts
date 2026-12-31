@@ -3,11 +3,28 @@ import { z } from "zod";
 
 dotenv.config();
 
+/**
+ * Normalizes a configured base URL by trimming whitespace and removing
+ * trailing slashes. Browser `Origin` headers never include a trailing slash,
+ * and Better Auth's trusted-origin check compares origins exactly.
+ */
+export function normalizeBaseUrl(value: string): string {
+  return value.trim().replace(/\/+$/, "");
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(5000),
-  FRONTEND_URL: z.string().url().default("http://localhost:3000"),
-  BACKEND_URL: z.string().url().default("http://localhost:5000"),
+  FRONTEND_URL: z
+    .string()
+    .url()
+    .default("http://localhost:3000")
+    .transform(normalizeBaseUrl),
+  BACKEND_URL: z
+    .string()
+    .url()
+    .default("http://localhost:5000")
+    .transform(normalizeBaseUrl),
   MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
   MONGODB_DB_NAME: z.string().min(1).default("bechedaw"),
   // MongoDB transactions require a replica set (Atlas or local rs). Set to "false" for standalone local MongoDB.

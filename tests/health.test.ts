@@ -2,6 +2,7 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 import serverlessApp, { createApp } from "../src/app.js";
 import type { Auth } from "../src/auth/betterAuth.js";
+import { normalizeBaseUrl } from "../src/config/env.js";
 
 let requestedUrl = "";
 
@@ -42,6 +43,20 @@ describe("createApp", () => {
     expect(res.body.data.service).toBe("bechedaw-server");
     expect(res.body.data.status).toBe("ok");
     expect(res.body.data.currency).toBe("BDT");
+  });
+
+  it("normalizes configured origins and allows the frontend origin via CORS", async () => {
+    expect(normalizeBaseUrl("  https://bechedaw-client.example.vercel.app/  ")).toBe(
+      "https://bechedaw-client.example.vercel.app"
+    );
+
+    const res = await request(app)
+      .get("/health")
+      .set("Origin", "http://localhost:3000");
+
+    expect(res.status).toBe(200);
+    expect(res.headers["access-control-allow-origin"]).toBe("http://localhost:3000");
+    expect(res.headers["access-control-allow-credentials"]).toBe("true");
   });
 
   it("returns the standard 404 envelope for unknown routes", async () => {
