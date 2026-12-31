@@ -13,6 +13,7 @@ import {
   type AssistantServiceDependencies,
 } from "../src/modules/ai/service.js";
 import { extractSearchTokens } from "../src/modules/ai/repository.js";
+import { isUnavailableModelError } from "../src/modules/ai/provider.js";
 import type {
   AssistantContext,
   AssistantListingCandidate,
@@ -535,6 +536,17 @@ describe("M8 route protection and AI rate limiting", () => {
         (detail: { field: string }) => detail.field === "message"
       )
     ).toBe(true);
+  });
+
+  it("detects retired Gemini models for fallback retry", () => {
+    expect(isUnavailableModelError({ status: 404 })).toBe(true);
+    expect(
+      isUnavailableModelError(
+        new Error("This model models/gemini-2.5-flash is no longer available to new users.")
+      )
+    ).toBe(true);
+    expect(isUnavailableModelError(new Error("Invalid API key"))).toBe(false);
+    expect(isUnavailableModelError({ status: 500 })).toBe(false);
   });
 
   it("rate limits the assistant to 20 requests per minute per IP", async () => {
