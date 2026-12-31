@@ -1,6 +1,6 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { createApp } from "../src/app.js";
+import serverlessApp, { createApp } from "../src/app.js";
 import type { Auth } from "../src/auth/betterAuth.js";
 
 let requestedUrl = "";
@@ -17,6 +17,11 @@ const authStub = {
 
 describe("createApp", () => {
   const app = createApp(authStub);
+
+  it("provides a callable default Express app export for serverless platforms", () => {
+    expect(typeof serverlessApp).toBe("function");
+    expect(typeof serverlessApp.listen).toBe("function");
+  });
 
   it("returns the root service envelope", async () => {
     const res = await request(app).get("/");

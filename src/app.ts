@@ -3,8 +3,10 @@ import cors from "cors";
 import express, { Express } from "express";
 import helmet from "helmet";
 import { toNodeHandler } from "better-auth/node";
-import type { Auth } from "./auth/betterAuth.js";
+import { createAuth, type Auth } from "./auth/betterAuth.js";
+import { connectToDatabase } from "./config/db.js";
 import { env } from "./config/env.js";
+import { ensureIndexes } from "./config/indexes.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import { aiRouter } from "./modules/ai/routes.js";
 import {
@@ -112,3 +114,40 @@ export function createApp(auth: Auth): Express {
 
   return app;
 }
+
+let runtimeAppPromise: Promise<Express> | null = null;
+
+async function initializeRuntimeApp(): Promise<Express> {
+  const { client, db } = await connectToDatabase();
+  await ensureIndexes(db);
+  const auth = createAuth(db, client);
+  return createApp(auth);
+}
+
+/**
+ * Lazily initializes the database, indexes, Better Auth, and Express app once
+ * per server instance. Used by the default export for serverless platforms
+ * (such as Vercel) that cannot run `app.listen()` at module load time.
+ */
+export function getRuntimeApp(): Promise<Express> {
+  if (!runtimeAppPromise) {
+    runtimeAppPromise = initializeRuntimeApp().catch((error: unknown) => {
+      runtimeAppPromise = null;
+      throw error;
+    });
+  }
+  return runtimeAppPromise;
+}
+
+// Vercel detects `src/app.ts` as the Express entry file and requires a default
+// export that is callable (or a server). Delegate lazily so the process does
+// not require a long-lived listener or eager database connection on import.
+const app = express();
+
+app.use((req, res, next) => {
+  void getRuntimeApp()
+    .then((runtimeApp) => runtimeApp(req, res, next))
+    .catch(next);
+});
+
+export default app;
